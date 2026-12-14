@@ -13,6 +13,7 @@ interface Props {
   settings: AppSettings;
   outletName?: string;
   initialGuestId?: string;
+  jakartaOutlets?: string[];
 }
 
 interface ModifierSelection {
@@ -34,7 +35,7 @@ interface ModifierState {
   groups: { [groupId: string]: ModifierSelection[] };
 }
 
-const MenuCheckmark: React.FC<Props> = ({ reservations, isDarkMode, onSave, onBack, settings, outletName, initialGuestId }) => {
+const MenuCheckmark: React.FC<Props> = ({ reservations, isDarkMode, onSave, onBack, settings, outletName, initialGuestId, jakartaOutlets }) => {
   const [search, setSearch] = useState('');
   const [selectedGuestId, setSelectedGuestId] = useState<string>(() => {
     if (initialGuestId) return initialGuestId;
@@ -74,9 +75,10 @@ const MenuCheckmark: React.FC<Props> = ({ reservations, isDarkMode, onSave, onBa
   });
 
   const activeRegionMenu = useMemo(() => {
-    const isJakarta = outletName && OUTLETS_JAKARTA.includes(outletName);
+    const activeJakartaList = jakartaOutlets || OUTLETS_JAKARTA;
+    const isJakarta = outletName && activeJakartaList.includes(outletName);
     return isJakarta ? MENU_DATA_JAKARTA : MENU_DATA_BANDUNG;
-  }, [outletName]);
+  }, [outletName, jakartaOutlets]);
 
   const allMenu = useMemo(() => {
     const baseMenu = [...activeRegionMenu, ...(settings?.customMenu || [])];

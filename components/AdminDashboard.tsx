@@ -37,7 +37,9 @@ import {
   BarChart,
   Layers,
   UserPlus,
-  User
+  User,
+  Plus,
+  Store
 } from 'lucide-react';
 import { Reservation, ReservationStatus, Shift, WaitingListEntry, WaitingStatus, ALL_OUTLETS } from '../types';
 import { generateOperationalTodayPDF, generateOperationalTodayExcel, exportVisualToPDF, exportVisualToHTML, exportVisualToImage, exportToHTML } from '../services/pdfService';
@@ -199,14 +201,23 @@ interface Props {
   users?: any[];
   onMutateCrew?: (name: string, newOutlet: string) => void;
   onEODClose?: (date: string) => void;
+  allOutlets?: string[];
+  onAddOutlet?: (name: string, region: 'JAKARTA' | 'BANDUNG') => Promise<{ success: boolean; error?: string; name?: string }>;
 }
 
 type AdminView = 'GRID' | 'SUMMARY' | 'SALES' | 'TRAFFIC' | 'MENU' | 'WAITING' | 'TRANSACTIONS' | 'USERS' | 'EOD' | 'TURNOVER';
 
-const AdminDashboard: React.FC<Props> = ({ reservations, waitingList = [], currentUsername, currentOutlet, onBackToApp, isDarkMode = true, users = [], onMutateCrew, onEODClose }) => {
+const AdminDashboard: React.FC<Props> = ({ reservations, waitingList = [], currentUsername, currentOutlet, onBackToApp, isDarkMode = true, users = [], onMutateCrew, onEODClose, allOutlets, onAddOutlet }) => {
   const [activeView, setActiveView] = useState<AdminView>('GRID');
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [mutationConfirm, setMutationConfirm] = useState<{ name: string, outlet: string } | null>(null);
+  const [showAddOutletModal, setShowAddOutletModal] = useState(false);
+  const [newOutletName, setNewOutletName] = useState('');
+  const [newOutletRegion, setNewOutletRegion] = useState<'JAKARTA' | 'BANDUNG'>('JAKARTA');
+  const [addOutletError, setAddOutletError] = useState('');
+  const [isSavingOutlet, setIsSavingOutlet] = useState(false);
+  const [addOutletSuccess, setAddOutletSuccess] = useState('');
+  const effectiveOutlets = allOutlets && allOutlets.length > 0 ? allOutlets : ALL_OUTLETS;
   const today = new Date().toISOString().split('T')[0];
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState(today);
@@ -1209,6 +1220,29 @@ const AdminDashboard: React.FC<Props> = ({ reservations, waitingList = [], curre
     return (
         <div className="animate-fade-in space-y-12">
             <Header title="Identity Hub" subtitle="Authorized Access Control" />
+            {onAddOutlet && (
+              <div className="glass-card p-6 rounded-[2rem] border border-gold-500/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <div className="p-3 rounded-2xl bg-gold-500/10 text-gold-500 border border-gold-500/20">
+                    <Store size={22} />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-black text-white uppercase tracking-wider">Manajemen Outlet ({effectiveOutlets.length} Terdaftar)</h4>
+                    <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest mt-0.5">Tambahkan cabang baru agar langsung tersedia untuk login & mutasi crew</p>
+                    {addOutletSuccess && (
+                      <p className="text-[10px] font-black text-emerald-400 mt-1 flex items-center gap-1"><Check size={12} /> {addOutletSuccess}</p>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setShowAddOutletModal(true); setAddOutletError(''); setNewOutletName(''); }}
+                  className="px-5 py-3 bg-gold-500 hover:bg-gold-400 text-black rounded-2xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 shadow-lg transition-all active:scale-95 shrink-0"
+                >
+                  <Plus size={15} /> Add Outlet
+                </button>
+              </div>
+            )}
             {users.filter(u => u.allowedOutlet === currentOutlet || u.allowedOutlet === 'ALL').length === 0 ? (
                 <div className="glass-card p-12 rounded-[3rem] text-center text-gray-500 border border-white/5">
                     <User size={40} className="mx-auto mb-4 text-gold-500/40" />
@@ -1247,7 +1281,7 @@ const AdminDashboard: React.FC<Props> = ({ reservations, waitingList = [], curre
                             </div>
                             
                             <div className="flex flex-wrap gap-2">
-                                {ALL_OUTLETS.filter(o => o !== u.allowedOutlet).slice(0, 6).map(outlet => (
+                                {effectiveOutlets.filter(o => o !== u.allowedOutlet).slice(0, 6).map(outlet => (
                                     <button 
                                         key={outlet}
                                         onClick={() => setMutationConfirm({ name: u.name, outlet })}
@@ -1267,7 +1301,7 @@ const AdminDashboard: React.FC<Props> = ({ reservations, waitingList = [], curre
                                     value=""
                                 >
                                     <option value="" disabled>Pilih Outlet Lain...</option>
-                                    {ALL_OUTLETS.map(o => (
+                                    {effectiveOutlets.map(o => (
                                         <option key={o} value={o}>{o}</option>
                                     ))}
                                 </select>
@@ -1277,6 +1311,97 @@ const AdminDashboard: React.FC<Props> = ({ reservations, waitingList = [], curre
                     </div>
                 ))}
             </div>
+            )}
+
+            {/* Add Outlet Modal */}
+            {showAddOutletModal && onAddOutlet && (
+                <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/90 backdrop-blur-xl p-4 animate-fade-in">
+                    <div className="glass-card p-8 rounded-[2.5rem] w-full max-w-[440px] border border-gold-500/30 shadow-2xl space-y-5">
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                                <div className="p-3 rounded-2xl bg-gold-500/10 border border-gold-500/20 text-gold-500">
+                                    <Store size={22} />
+                                </div>
+                                <div>
+                                    <h3 className="text-xl font-serif font-black text-white uppercase tracking-tight">Add Outlet</h3>
+                                    <p className="text-[10px] text-gold-500 font-bold uppercase tracking-widest">Daftarkan Cabang Baru</p>
+                                </div>
+                            </div>
+                            <button onClick={() => setShowAddOutletModal(false)} className="p-2 text-gray-500 hover:text-white rounded-full bg-white/5">
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        {addOutletError && (
+                            <div className="p-3 bg-red-900/20 border border-red-500/30 rounded-xl text-red-400 text-[11px] font-bold">
+                                {addOutletError}
+                            </div>
+                        )}
+
+                        <div className="space-y-2">
+                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">Regional Menu & Area</label>
+                            <div className="grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setNewOutletRegion('JAKARTA')}
+                                    className={`py-2.5 rounded-xl text-xs font-black uppercase border transition-all ${newOutletRegion === 'JAKARTA' ? 'bg-gold-500 text-black border-gold-400' : 'bg-dark-900 text-gray-400 border-white/10 hover:text-white'}`}
+                                >
+                                    JAKARTA
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setNewOutletRegion('BANDUNG')}
+                                    className={`py-2.5 rounded-xl text-xs font-black uppercase border transition-all ${newOutletRegion === 'BANDUNG' ? 'bg-emerald-500 text-white border-emerald-400' : 'bg-dark-900 text-gray-400 border-white/10 hover:text-white'}`}
+                                >
+                                    BANDUNG
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="space-y-2">
+                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-widest block">Nama Outlet</label>
+                            <input
+                                type="text"
+                                placeholder="Contoh: SH PIK 2"
+                                value={newOutletName}
+                                onChange={(e) => { setNewOutletName(e.target.value); setAddOutletError(''); }}
+                                className="w-full bg-dark-900 text-white border border-gold-900/40 focus:border-gold-500 rounded-xl px-4 py-3 text-xs font-bold uppercase outline-none"
+                                autoFocus
+                            />
+                        </div>
+
+                        <div className="flex gap-3 pt-2">
+                            <button
+                                type="button"
+                                onClick={() => setShowAddOutletModal(false)}
+                                className="flex-1 py-3 bg-white/5 hover:bg-white/10 text-gray-400 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="button"
+                                disabled={isSavingOutlet}
+                                onClick={async () => {
+                                    setIsSavingOutlet(true);
+                                    setAddOutletError('');
+                                    const res = await onAddOutlet(newOutletName, newOutletRegion);
+                                    setIsSavingOutlet(false);
+                                    if (res.success && res.name) {
+                                        setShowAddOutletModal(false);
+                                        setNewOutletName('');
+                                        setAddOutletSuccess(`Outlet "${res.name}" (${newOutletRegion}) berhasil ditambahkan!`);
+                                        setTimeout(() => setAddOutletSuccess(''), 5000);
+                                    } else {
+                                        setAddOutletError(res.error || 'Gagal menambah outlet.');
+                                    }
+                                }}
+                                className="flex-1 py-3 bg-gold-500 hover:bg-gold-400 text-black rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
+                            >
+                                {isSavingOutlet ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Simpan Outlet
+                            </button>
+                        </div>
+                    </div>
+                </div>
             )}
 
             {/* Custom Mutation Confirmation Modal */}

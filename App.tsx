@@ -15,6 +15,7 @@ import {
   WaitingStatus, 
   LocationPreference, 
   StaffUser,
+  CustomOutlet,
   ALL_OUTLETS,
   OUTLETS_JAKARTA,
   OUTLETS_BANDUNG
@@ -110,7 +111,8 @@ import {
   ListChecks,
   Target,
   Hash,
-  MessageCircle
+  MessageCircle,
+  Loader2
 } from 'lucide-react';
 
 const HOSPITALITY_QUOTES = [
@@ -221,6 +223,27 @@ const App: React.FC = () => {
   const isInitialized = React.useRef(false);
 
   const [users, setUsers] = useState<any[]>([]);
+  const [customOutlets, setCustomOutlets] = useState<CustomOutlet[]>(() => {
+    try {
+      const saved = localStorage.getItem('custom_outlets_cache');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [addOutletForm, setAddOutletForm] = useState<{
+    isOpen: boolean;
+    name: string;
+    region: 'JAKARTA' | 'BANDUNG';
+    error: string;
+    isSaving: boolean;
+  }>({
+    isOpen: false,
+    name: '',
+    region: 'JAKARTA',
+    error: '',
+    isSaving: false
+  });
   const [reservations, setReservations] = useState<Reservation[]>(() => {
     const saved = localStorage.getItem('reservations_cache');
     return saved ? JSON.parse(saved) : [];
@@ -413,6 +436,73 @@ const App: React.FC = () => {
     });
     return () => unsubUsers();
   }, [firebaseUser]);
+
+  // Real-time listener for custom outlets across all users
+  useEffect(() => {
+    if (!firebaseUser) {
+      return;
+    }
+    const qOutlets = query(collection(db, 'customOutlets'));
+    const unsubOutlets = onSnapshot(qOutlets, (snapshot) => {
+      const data = snapshot.docs.map(d => d.data() as CustomOutlet);
+      setCustomOutlets(data);
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'customOutlets');
+    });
+    return () => unsubOutlets();
+  }, [firebaseUser]);
+
+  useEffect(() => {
+    localStorage.setItem('custom_outlets_cache', JSON.stringify(customOutlets));
+  }, [customOutlets]);
+
+  const jakartaOutlets = useMemo(() => {
+    const extras = customOutlets.filter(o => o.region === 'JAKARTA').map(o => o.name);
+    return Array.from(new Set([...OUTLETS_JAKARTA, ...extras]));
+  }, [customOutlets]);
+
+  const bandungOutlets = useMemo(() => {
+    const extras = customOutlets.filter(o => o.region === 'BANDUNG').map(o => o.name);
+    return Array.from(new Set([...OUTLETS_BANDUNG, ...extras]));
+  }, [customOutlets]);
+
+  const allOutlets = useMemo(() => {
+    return Array.from(new Set([...jakartaOutlets, ...bandungOutlets]));
+  }, [jakartaOutlets, bandungOutlets]);
+
+  const handleAddOutlet = async (rawName: string, region: 'JAKARTA' | 'BANDUNG'): Promise<{ success: boolean; error?: string; name?: string }> => {
+    const cleanName = rawName.trim().replace(/\s+/g, ' ').toUpperCase();
+    if (!cleanName) {
+      return { success: false, error: 'Nama outlet wajib diisi.' };
+    }
+    if (cleanName.length > 80) {
+      return { success: false, error: 'Nama outlet maksimal 80 karakter.' };
+    }
+    if (cleanName.includes('/')) {
+      return { success: false, error: 'Nama outlet tidak boleh mengandung karakter "/".' };
+    }
+    if (allOutlets.some(o => o.toUpperCase() === cleanName)) {
+      return { success: false, error: `Outlet "${cleanName}" sudah terdaftar.` };
+    }
+
+    const safeId = cleanName.replace(/[^A-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || `OUTLET_${Date.now()}`;
+    const newOutlet: CustomOutlet = {
+      id: safeId,
+      name: cleanName,
+      region,
+      createdBy: firebaseUser?.email || auth.username || 'STAFF',
+      createdAt: Date.now()
+    };
+
+    try {
+      await setDoc(doc(db, 'customOutlets', safeId), newOutlet);
+      setCustomOutlets(prev => [...prev.filter(o => o.id !== safeId), newOutlet]);
+      return { success: true, name: cleanName };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `customOutlets/${safeId}`);
+      return { success: false, error: 'Gagal menyimpan outlet ke database.' };
+    }
+  };
 
   useEffect(() => {
     if (auth.isLoggedIn && auth.outlet && !isRemoteUpdate.current && isInitialized.current) {
@@ -987,7 +1077,7 @@ const App: React.FC = () => {
                   <span className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">{firebaseUser.displayName}</span>
                   <button onClick={() => signOut(firebaseAuth)} className="text-red-500 hover:text-red-400 transition-colors"><LogOut size={12} /></button>
                 </div>
-                <button onClick={() => setLoginModal({ isOpen: true, usernameInput: '', error: false, errorMessage: '', target: 'STAFF', selectedRegion: null })} className="w-full py-4 bg-gold-500 hover:bg-gold-400 text-black font-black uppercase text-[11px] rounded-xl transition-all shadow-xl flex items-center justify-center gap-3 active:scale-95 glow-gold tracking-widest">
+                <button onClick={() => { setAddOutletForm({ isOpen: false, name: '', region: 'JAKARTA', error: '', isSaving: false }); setLoginModal({ isOpen: true, usernameInput: '', roleInput: UserRole.GREETER, error: false, errorMessage: '', target: 'STAFF', selectedRegion: null }); }} className="w-full py-4 bg-gold-500 hover:bg-gold-400 text-black font-black uppercase text-[11px] rounded-xl transition-all shadow-xl flex items-center justify-center gap-3 active:scale-95 glow-gold tracking-widest">
                   <User size={16} /> Staff Access
                 </button>
               </>
@@ -1001,7 +1091,7 @@ const App: React.FC = () => {
 
         {loginModal.isOpen && (
           <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 backdrop-blur-md p-4 animate-fade-in">
-             <div className="glass-card p-8 rounded-[2.5rem] w-full max-w-md border-gold-500/30 shadow-[0_0_50px_rgba(212,175,55,0.1)] transition-all duration-500">
+             <div className="glass-card p-8 rounded-[2.5rem] w-full max-w-md border-gold-500/30 shadow-[0_0_50px_rgba(212,175,55,0.1)] transition-all duration-500 max-h-[90vh] overflow-y-auto">
                 <div className="flex justify-between items-center mb-6">
                    <div>
                       <h3 className="text-xl font-serif font-black text-white uppercase tracking-tighter">
@@ -1011,7 +1101,7 @@ const App: React.FC = () => {
                         {loginModal.target === 'ADMIN' ? 'Masukkan Username Manager / SPV' : 'Login Menggunakan Username'}
                       </p>
                    </div>
-                   <button onClick={() => setLoginModal({ ...loginModal, isOpen: false, usernameInput: '', error: false, selectedRegion: null })} className="p-2 text-gray-500 hover:text-white transition-colors bg-white/5 rounded-full"><X size={24}/></button>
+                   <button onClick={() => { setAddOutletForm({ isOpen: false, name: '', region: 'JAKARTA', error: '', isSaving: false }); setLoginModal({ ...loginModal, isOpen: false, usernameInput: '', error: false, selectedRegion: null }); }} className="p-2 text-gray-500 hover:text-white transition-colors bg-white/5 rounded-full"><X size={24}/></button>
                 </div>
 
                 {loginModal.target === 'STAFF' && !loginModal.selectedRegion ? (
@@ -1019,7 +1109,7 @@ const App: React.FC = () => {
                     <p className="text-[10px] font-black text-gray-500 uppercase tracking-[0.4em] text-center mb-4">PILIH REGIONAL OUTLET</p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <button 
-                            onClick={() => { setLoginModal({ ...loginModal, selectedRegion: 'JAKARTA' }); setSelectedOutlet(OUTLETS_JAKARTA[0]); }}
+                            onClick={() => { setLoginModal({ ...loginModal, selectedRegion: 'JAKARTA' }); setSelectedOutlet(jakartaOutlets[0]); setAddOutletForm(prev => ({ ...prev, isOpen: false, error: '' })); }}
                             className="group p-8 bg-dark-800 border border-white/5 rounded-[2rem] hover:border-gold-500/50 transition-all flex flex-col items-center gap-4 text-center shadow-lg active:scale-95"
                         >
                             <div className="p-4 bg-gold-500/10 rounded-2xl group-hover:bg-gold-500 group-hover:text-black transition-all">
@@ -1031,7 +1121,7 @@ const App: React.FC = () => {
                             </div>
                         </button>
                         <button 
-                            onClick={() => { setLoginModal({ ...loginModal, selectedRegion: 'BANDUNG' }); setSelectedOutlet(OUTLETS_BANDUNG[0]); }}
+                            onClick={() => { setLoginModal({ ...loginModal, selectedRegion: 'BANDUNG' }); setSelectedOutlet(bandungOutlets[0]); setAddOutletForm(prev => ({ ...prev, isOpen: false, error: '' })); }}
                             className="group p-8 bg-dark-800 border border-white/5 rounded-[2rem] hover:border-gold-500/50 transition-all flex flex-col items-center gap-4 text-center shadow-lg active:scale-95"
                         >
                             <div className="p-4 bg-emerald-500/10 rounded-2xl group-hover:bg-emerald-500 group-hover:text-white transition-all text-emerald-500">
@@ -1043,19 +1133,110 @@ const App: React.FC = () => {
                             </div>
                         </button>
                     </div>
+
+                    {!addOutletForm.isOpen ? (
+                      <button
+                        type="button"
+                        onClick={() => setAddOutletForm({ isOpen: true, name: '', region: 'JAKARTA', error: '', isSaving: false })}
+                        className="w-full py-3.5 bg-dark-800 hover:bg-gold-500/10 text-gold-500 border border-gold-500/30 hover:border-gold-500 rounded-2xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 transition-all active:scale-95"
+                      >
+                        <Plus size={15} /> Add Outlet
+                      </button>
+                    ) : (
+                      <div className="p-4 bg-dark-800 rounded-2xl border border-gold-500/30 space-y-3 animate-fade-in">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-black text-gold-500 uppercase tracking-widest flex items-center gap-1.5">
+                            <Store size={13} /> Tambah Outlet Baru
+                          </span>
+                          <button type="button" onClick={() => setAddOutletForm(p => ({ ...p, isOpen: false, error: '' }))} className="text-gray-500 hover:text-white">
+                            <X size={14} />
+                          </button>
+                        </div>
+                        {addOutletForm.error && (
+                          <p className="text-[10px] font-bold text-red-400 bg-red-900/20 border border-red-500/30 px-3 py-2 rounded-xl">{addOutletForm.error}</p>
+                        )}
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setAddOutletForm(p => ({ ...p, region: 'JAKARTA' }))}
+                            className={`py-2 rounded-xl text-[10px] font-black uppercase border transition-all ${addOutletForm.region === 'JAKARTA' ? 'bg-gold-500 text-black border-gold-400' : 'bg-dark-900 text-gray-400 border-white/10 hover:text-white'}`}
+                          >
+                            JAKARTA
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAddOutletForm(p => ({ ...p, region: 'BANDUNG' }))}
+                            className={`py-2 rounded-xl text-[10px] font-black uppercase border transition-all ${addOutletForm.region === 'BANDUNG' ? 'bg-emerald-500 text-white border-emerald-400' : 'bg-dark-900 text-gray-400 border-white/10 hover:text-white'}`}
+                          >
+                            BANDUNG
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="Nama Outlet (cth: SH PIK 2)"
+                          value={addOutletForm.name}
+                          onChange={(e) => setAddOutletForm(p => ({ ...p, name: e.target.value, error: '' }))}
+                          className="w-full bg-dark-900 text-white border border-gold-900/40 focus:border-gold-500 rounded-xl px-3.5 py-2.5 text-xs font-bold uppercase outline-none"
+                          autoFocus
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setAddOutletForm(p => ({ ...p, isOpen: false, error: '' }))}
+                            className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-gray-400 text-[10px] font-black uppercase"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="button"
+                            disabled={addOutletForm.isSaving}
+                            onClick={async () => {
+                              setAddOutletForm(p => ({ ...p, isSaving: true, error: '' }));
+                              const result = await handleAddOutlet(addOutletForm.name, addOutletForm.region);
+                              if (result.success && result.name) {
+                                const targetRegion = addOutletForm.region;
+                                setAddOutletForm({ isOpen: false, name: '', region: targetRegion, error: '', isSaving: false });
+                                setLoginModal(p => ({ ...p, selectedRegion: targetRegion, error: false }));
+                                setSelectedOutlet(result.name);
+                              } else {
+                                setAddOutletForm(p => ({ ...p, isSaving: false, error: result.error || 'Gagal menambah outlet.' }));
+                              }
+                            }}
+                            className="flex-1 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-black text-[10px] font-black uppercase flex items-center justify-center gap-1.5 disabled:opacity-50"
+                          >
+                            {addOutletForm.isSaving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Simpan
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="animate-fade-in space-y-5">
                     {loginModal.target === 'STAFF' && (
                         <div className="space-y-3">
                             <button 
-                                onClick={() => { setLoginModal({ ...loginModal, selectedRegion: null, usernameInput: '', error: false }); setSelectedOutlet(''); }}
+                                onClick={() => { setLoginModal({ ...loginModal, selectedRegion: null, usernameInput: '', error: false }); setSelectedOutlet(''); setAddOutletForm(p => ({ ...p, isOpen: false, error: '' })); }}
                                 className="text-[9px] font-black text-gold-500 uppercase tracking-widest flex items-center gap-2 hover:text-white transition-colors"
                             >
                                 <ArrowLeft size={12} /> Ganti Regional
                             </button>
-                            <div className="p-4 bg-dark-800 rounded-2xl border border-white/5">
-                                <label className="text-[8px] font-black text-gray-500 uppercase tracking-widest block mb-2 flex items-center gap-1.5"><MapPin size={10} /> Outlet {loginModal.selectedRegion}</label>
+                            <div className="p-4 bg-dark-800 rounded-2xl border border-white/5 space-y-3">
+                                <div className="flex items-center justify-between">
+                                  <label className="text-[8px] font-black text-gray-500 uppercase tracking-widest flex items-center gap-1.5"><MapPin size={10} /> Outlet {loginModal.selectedRegion}</label>
+                                  <button
+                                    type="button"
+                                    onClick={() => setAddOutletForm({
+                                      isOpen: !addOutletForm.isOpen,
+                                      name: '',
+                                      region: loginModal.selectedRegion || 'JAKARTA',
+                                      error: '',
+                                      isSaving: false
+                                    })}
+                                    className="px-2.5 py-1 rounded-lg bg-gold-500/15 hover:bg-gold-500 text-gold-500 hover:text-black border border-gold-500/30 text-[9px] font-black uppercase tracking-wider flex items-center gap-1 transition-all"
+                                  >
+                                    <Plus size={11} /> Add Outlet
+                                  </button>
+                                </div>
                                 <select 
                                     value={selectedOutlet} 
                                     onChange={(e) => {
@@ -1064,10 +1245,77 @@ const App: React.FC = () => {
                                     }} 
                                     className="w-full bg-dark-900 text-white border border-gold-900/30 rounded-xl px-4 py-3 text-[11px] font-sans font-bold outline-none focus:ring-1 focus:ring-gold-500 transition-all cursor-pointer appearance-none"
                                 >
-                                    {(loginModal.selectedRegion === 'JAKARTA' ? OUTLETS_JAKARTA : OUTLETS_BANDUNG).map(outlet => (
+                                    {(loginModal.selectedRegion === 'JAKARTA' ? jakartaOutlets : bandungOutlets).map(outlet => (
                                         <option key={outlet} value={outlet}>{outlet}</option>
                                     ))}
                                 </select>
+
+                                {addOutletForm.isOpen && (
+                                  <div className="p-3 bg-dark-900/90 rounded-xl border border-gold-500/30 space-y-2.5 animate-fade-in">
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-[9px] font-black text-gold-500 uppercase tracking-widest flex items-center gap-1">
+                                        <Store size={12} /> Outlet Baru
+                                      </span>
+                                      <button type="button" onClick={() => setAddOutletForm(p => ({ ...p, isOpen: false, error: '' }))} className="text-gray-500 hover:text-white">
+                                        <X size={13} />
+                                      </button>
+                                    </div>
+                                    {addOutletForm.error && (
+                                      <p className="text-[9px] font-bold text-red-400 bg-red-900/20 border border-red-500/30 px-2.5 py-1.5 rounded-lg">{addOutletForm.error}</p>
+                                    )}
+                                    <div className="grid grid-cols-2 gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setAddOutletForm(p => ({ ...p, region: 'JAKARTA' }))}
+                                        className={`py-1.5 rounded-lg text-[9px] font-black uppercase border transition-all ${addOutletForm.region === 'JAKARTA' ? 'bg-gold-500 text-black border-gold-400' : 'bg-dark-800 text-gray-400 border-white/10'}`}
+                                      >
+                                        JAKARTA
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setAddOutletForm(p => ({ ...p, region: 'BANDUNG' }))}
+                                        className={`py-1.5 rounded-lg text-[9px] font-black uppercase border transition-all ${addOutletForm.region === 'BANDUNG' ? 'bg-emerald-500 text-white border-emerald-400' : 'bg-dark-800 text-gray-400 border-white/10'}`}
+                                      >
+                                        BANDUNG
+                                      </button>
+                                    </div>
+                                    <input
+                                      type="text"
+                                      placeholder="Nama Outlet (cth: SH PIK 2)"
+                                      value={addOutletForm.name}
+                                      onChange={(e) => setAddOutletForm(p => ({ ...p, name: e.target.value, error: '' }))}
+                                      className="w-full bg-dark-800 text-white border border-gold-900/40 focus:border-gold-500 rounded-lg px-3 py-2 text-xs font-bold uppercase outline-none"
+                                    />
+                                    <div className="flex gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => setAddOutletForm(p => ({ ...p, isOpen: false, error: '' }))}
+                                        className="flex-1 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-gray-400 text-[9px] font-black uppercase"
+                                      >
+                                        Batal
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={addOutletForm.isSaving}
+                                        onClick={async () => {
+                                          setAddOutletForm(p => ({ ...p, isSaving: true, error: '' }));
+                                          const result = await handleAddOutlet(addOutletForm.name, addOutletForm.region);
+                                          if (result.success && result.name) {
+                                            const targetRegion = addOutletForm.region;
+                                            setAddOutletForm({ isOpen: false, name: '', region: targetRegion, error: '', isSaving: false });
+                                            setLoginModal(p => ({ ...p, selectedRegion: targetRegion, error: false }));
+                                            setSelectedOutlet(result.name);
+                                          } else {
+                                            setAddOutletForm(p => ({ ...p, isSaving: false, error: result.error || 'Gagal menambah outlet.' }));
+                                          }
+                                        }}
+                                        className="flex-1 py-2 rounded-lg bg-gold-500 hover:bg-gold-400 text-black text-[9px] font-black uppercase flex items-center justify-center gap-1 disabled:opacity-50"
+                                      >
+                                        {addOutletForm.isSaving ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} Simpan
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
                             </div>
                         </div>
                     )}
@@ -1442,10 +1690,12 @@ const App: React.FC = () => {
                 users={users}
                 onMutateCrew={handleMutateCrew}
                 onEODClose={handleCloseDay}
+                allOutlets={allOutlets}
+                onAddOutlet={handleAddOutlet}
               />
             )}
-            {currentPage === 'MENU_CHECKMARK' && <div className="max-w-5xl mx-auto"><MenuCheckmark reservations={reservations} isDarkMode={true} onSave={handleSaveCheckedMenu} onBack={() => { setCurrentPage('DASHBOARD'); setMenuEditPreSelect(''); }} settings={settings} outletName={auth.outlet} initialGuestId={menuEditPreSelect} /></div>}
-            {currentPage === 'CHECK_BILL' && <div className="max-w-5xl mx-auto"><CheckBill reservations={reservations} isDarkMode={true} onDone={handleMarkMenuInputted} onBack={() => setCurrentPage('DASHBOARD')} onUpdateTotalBill={handleUpdateTotalBill} settings={settings} outletName={auth.outlet} initialGuestName={billPreSelect?.name} initialDate={billPreSelect?.date} /></div>}
+            {currentPage === 'MENU_CHECKMARK' && <div className="max-w-5xl mx-auto"><MenuCheckmark reservations={reservations} isDarkMode={true} onSave={handleSaveCheckedMenu} onBack={() => { setCurrentPage('DASHBOARD'); setMenuEditPreSelect(''); }} settings={settings} outletName={auth.outlet} initialGuestId={menuEditPreSelect} jakartaOutlets={jakartaOutlets} /></div>}
+            {currentPage === 'CHECK_BILL' && <div className="max-w-5xl mx-auto"><CheckBill reservations={reservations} isDarkMode={true} onDone={handleMarkMenuInputted} onBack={() => setCurrentPage('DASHBOARD')} onUpdateTotalBill={handleUpdateTotalBill} settings={settings} outletName={auth.outlet} initialGuestName={billPreSelect?.name} initialDate={billPreSelect?.date} jakartaOutlets={jakartaOutlets} /></div>}
             {currentPage === 'MENU_LIST' && (
               <div className="max-w-6xl mx-auto">
                 <MenuList 
@@ -1453,6 +1703,7 @@ const App: React.FC = () => {
                   settings={settings} 
                   outletName={auth.outlet} 
                   userRole={auth.role}
+                  jakartaOutlets={jakartaOutlets}
                   onUpdateSettings={async (updatedSettings) => {
                     setSettings(updatedSettings);
                     if (auth.outlet) {
@@ -1467,7 +1718,7 @@ const App: React.FC = () => {
                 />
               </div>
             )}
-            {currentPage === 'ORDER_TALLY' && <div className="max-w-5xl mx-auto"><OrderTallyView reservations={reservations} dateRange={dateRange} settings={settings} isDarkMode={true} onBack={() => setCurrentPage('DASHBOARD')} outletName={auth.outlet} /></div>}
+            {currentPage === 'ORDER_TALLY' && <div className="max-w-5xl mx-auto"><OrderTallyView reservations={reservations} dateRange={dateRange} settings={settings} isDarkMode={true} onBack={() => setCurrentPage('DASHBOARD')} outletName={auth.outlet} jakartaOutlets={jakartaOutlets} /></div>}
             {currentPage === 'MENU_INPUT_SUMMARY' && <div className="max-w-5xl mx-auto"><MenuInputSummary reservations={reservations} isDarkMode={true} onRemoveStatus={handleRemoveMenuStatus} onGoToBill={handleGoToBill} onEdit={handleEditMenu} onBack={() => setCurrentPage('DASHBOARD')} settings={settings} outletName={auth.outlet} /></div>}
             {currentPage === 'SM_REVENUE' && <SMRevenueView reservations={reservations} isDarkMode={true} onBack={() => setCurrentPage('DASHBOARD')} onUpdateTotalBill={handleUpdateTotalBill} />}
           </>
@@ -1515,6 +1766,8 @@ const App: React.FC = () => {
         settings={settings} 
         outletName={auth.outlet}
         allowedOutlet={auth.allowedOutlet}
+        allOutlets={allOutlets}
+        onAddOutlet={handleAddOutlet}
         onSave={async (s, outlet) => {
           const targetOutlet = outlet || auth.outlet;
           if (!targetOutlet) return;

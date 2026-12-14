@@ -30,6 +30,7 @@ interface Props {
   isDarkMode?: boolean;
   onBack?: () => void;
   outletName?: string;
+  jakartaOutlets?: string[];
 }
 
 interface TallyItem {
@@ -49,7 +50,7 @@ const CATEGORY_ORDER = [
   'ICED BLENDED', 'MOCKTAIL', 'FREE MENU', 'OTHER'
 ];
 
-const OrderTallyView: React.FC<Props> = ({ reservations, dateRange, settings, isDarkMode, onBack, outletName }) => {
+const OrderTallyView: React.FC<Props> = ({ reservations, dateRange, settings, isDarkMode, onBack, outletName, jakartaOutlets }) => {
   const [showOnlyOrdered, setShowOnlyOrdered] = React.useState(true);
   
   const tallyData = useMemo(() => {
@@ -106,7 +107,8 @@ const OrderTallyView: React.FC<Props> = ({ reservations, dateRange, settings, is
     const orderedItems = Object.keys(tallyData);
     
     // Combine all possible menu sources for category lookup
-    const isJakarta = outletName && OUTLETS_JAKARTA.includes(outletName);
+    const activeJakartaList = jakartaOutlets || OUTLETS_JAKARTA;
+    const isJakarta = outletName && activeJakartaList.includes(outletName);
     const regionalMenu = isJakarta ? MENU_DATA_JAKARTA : MENU_DATA_BANDUNG;
     const allPossibleMenu = [...regionalMenu, ...(settings.customMenu || [])];
 

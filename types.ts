@@ -41,6 +41,14 @@ export const OUTLETS_BANDUNG = [
 
 export const ALL_OUTLETS = [...OUTLETS_JAKARTA, ...OUTLETS_BANDUNG];
 
+export interface CustomOutlet {
+  id: string;
+  name: string;
+  region: 'JAKARTA' | 'BANDUNG';
+  createdBy?: string;
+  createdAt: number;
+}
+
 export interface AuthState {
   isLoggedIn: boolean;
   role: UserRole | null;

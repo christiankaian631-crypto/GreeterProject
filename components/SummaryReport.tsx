@@ -12,9 +12,10 @@ interface Props {
   dateRange: { start: string, end: string };
   isDarkMode?: boolean;
   outletName?: string;
+  jakartaOutlets?: string[];
 }
 
-const SummaryReport: React.FC<Props> = ({ reservations, dateRange, isDarkMode, outletName }) => {
+const SummaryReport: React.FC<Props> = ({ reservations, dateRange, isDarkMode, outletName, jakartaOutlets }) => {
   const [isGenerating, setIsGenerating] = useState(false);
   
   const stats = useMemo(() => {
@@ -74,7 +75,8 @@ const SummaryReport: React.FC<Props> = ({ reservations, dateRange, isDarkMode, o
     const menuAggregation: Record<string, { name: string, qty: number, category: string }> = {};
     const categoryAggregation: Record<string, number> = {};
 
-    const isJakarta = outletName && OUTLETS_JAKARTA.includes(outletName);
+    const activeJakartaList = jakartaOutlets || OUTLETS_JAKARTA;
+    const isJakarta = outletName && activeJakartaList.includes(outletName);
     const regionalMenu = isJakarta ? MENU_DATA_JAKARTA : MENU_DATA_BANDUNG;
 
     completedReservations.forEach(res => {

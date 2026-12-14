@@ -15,6 +15,8 @@ interface Props {
   isDarkMode?: boolean;
   outletName: string;
   allowedOutlet?: string;
+  allOutlets?: string[];
+  onAddOutlet?: (name: string, region: 'JAKARTA' | 'BANDUNG') => Promise<{ success: boolean; error?: string; name?: string }>;
 }
 
 const COLOR_OPTIONS = [
@@ -26,12 +28,19 @@ const COLOR_OPTIONS = [
   { name: 'Red', hex: '#EF4444' }
 ];
 
-const SettingsModal: React.FC<Props> = ({ isOpen, onClose, settings, onSave, isDarkMode, outletName, allowedOutlet }) => {
+const SettingsModal: React.FC<Props> = ({ isOpen, onClose, settings, onSave, isDarkMode, outletName, allowedOutlet, allOutlets, onAddOutlet }) => {
   const [formData, setFormData] = useState<AppSettings>(() => JSON.parse(JSON.stringify(settings)));
   const [activeTab, setActiveTab] = useState<'general' | 'zones' | 'modifiers' | 'menu' | 'availability' | 'theme'>('general');
   const [availabilitySearch, setAvailabilitySearch] = useState('');
   const [currentOutlet, setCurrentOutlet] = useState(outletName);
   const [isLoading, setIsLoading] = useState(false);
+  const [showAddOutlet, setShowAddOutlet] = useState(false);
+  const [newOutletName, setNewOutletName] = useState('');
+  const [newOutletRegion, setNewOutletRegion] = useState<'JAKARTA' | 'BANDUNG'>('JAKARTA');
+  const [addOutletError, setAddOutletError] = useState('');
+  const [addOutletSuccess, setAddOutletSuccess] = useState('');
+  const [isSavingOutlet, setIsSavingOutlet] = useState(false);
+  const effectiveOutlets = allOutlets && allOutlets.length > 0 ? allOutlets : ALL_OUTLETS;
 
   // Fetch settings when currentOutlet changes
   useEffect(() => {
@@ -281,6 +290,105 @@ const SettingsModal: React.FC<Props> = ({ isOpen, onClose, settings, onSave, isD
                 <label className="block text-sm font-bold text-gold-500 uppercase tracking-widest mb-2 flex items-center gap-2"><LayoutGrid size={18} /> Total Number of Tables</label>
                 <input type="number" value={formData.totalTables} onChange={(e) => setFormData({ ...formData, totalTables: parseInt(e.target.value) || 0 })} className={`w-full rounded px-4 py-3 text-lg font-bold outline-none focus:border-gold-500 border bg-dark-900 border-gold-800 text-white`} />
               </div>
+
+              {onAddOutlet && (
+                <div className="p-5 rounded-xl border border-gold-900/30 bg-dark-800 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-gold-500 uppercase tracking-widest flex items-center gap-2">
+                        <Store size={18} /> Manajemen Outlet ({effectiveOutlets.length} Terdaftar)
+                      </h3>
+                      <p className="text-xs text-gray-400 mt-1">Tambahkan cabang baru ke daftar outlet sistem secara real-time.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { setShowAddOutlet(v => !v); setAddOutletError(''); setAddOutletSuccess(''); }}
+                      className="px-4 py-2.5 bg-gold-600 hover:bg-gold-500 text-black rounded-lg text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-95 shrink-0"
+                    >
+                      <Plus size={15} /> Add Outlet
+                    </button>
+                  </div>
+
+                  {addOutletSuccess && (
+                    <div className="p-3 bg-emerald-900/20 border border-emerald-500/30 rounded-lg text-emerald-400 text-xs font-bold flex items-center gap-2">
+                      <CheckCircle2 size={16} /> {addOutletSuccess}
+                    </div>
+                  )}
+
+                  {showAddOutlet && (
+                    <div className="p-4 rounded-xl bg-dark-900 border border-gold-500/30 space-y-3 animate-fade-in">
+                      {addOutletError && (
+                        <div className="p-2.5 bg-red-900/20 border border-red-500/30 rounded-lg text-red-400 text-xs font-bold flex items-center gap-2">
+                          <AlertCircle size={14} /> {addOutletError}
+                        </div>
+                      )}
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div className="md:col-span-2 space-y-1">
+                          <label className="text-[10px] font-black uppercase text-gray-500 tracking-widest">Nama Outlet Baru</label>
+                          <input
+                            type="text"
+                            placeholder="Contoh: SH PIK 2"
+                            value={newOutletName}
+                            onChange={(e) => { setNewOutletName(e.target.value); setAddOutletError(''); }}
+                            className="w-full bg-dark-800 border border-gold-900/40 rounded-lg px-4 py-2.5 text-white text-sm font-bold uppercase outline-none focus:border-gold-500"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-[10px] font-black uppercase text-gray-500 tracking-widest">Regional Menu</label>
+                          <select
+                            value={newOutletRegion}
+                            onChange={(e) => setNewOutletRegion(e.target.value as 'JAKARTA' | 'BANDUNG')}
+                            className="w-full bg-dark-800 border border-gold-900/40 rounded-lg px-4 py-2.5 text-white text-sm font-bold outline-none focus:border-gold-500"
+                          >
+                            <option value="JAKARTA">JAKARTA</option>
+                            <option value="BANDUNG">BANDUNG</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => { setShowAddOutlet(false); setAddOutletError(''); }}
+                          className="px-4 py-2 bg-dark-800 hover:bg-dark-700 text-gray-400 rounded-lg text-xs font-bold uppercase"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSavingOutlet}
+                          onClick={async () => {
+                            setIsSavingOutlet(true);
+                            setAddOutletError('');
+                            const res = await onAddOutlet(newOutletName, newOutletRegion);
+                            setIsSavingOutlet(false);
+                            if (res.success && res.name) {
+                              setAddOutletSuccess(`Outlet "${res.name}" (${newOutletRegion}) berhasil ditambahkan!`);
+                              setNewOutletName('');
+                              setShowAddOutlet(false);
+                            } else {
+                              setAddOutletError(res.error || 'Gagal menambah outlet.');
+                            }
+                          }}
+                          className="px-5 py-2 bg-gold-600 hover:bg-gold-500 text-black rounded-lg text-xs font-black uppercase flex items-center gap-2 disabled:opacity-50"
+                        >
+                          {isSavingOutlet ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Simpan Outlet
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {effectiveOutlets.map(outlet => (
+                      <span
+                        key={outlet}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase border ${outlet === currentOutlet ? 'bg-gold-500/20 border-gold-500 text-gold-400' : 'bg-black/30 border-white/5 text-gray-400'}`}
+                      >
+                        {outlet}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

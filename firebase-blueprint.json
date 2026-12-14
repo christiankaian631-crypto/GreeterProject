@@ -75,6 +75,19 @@
         "outletId": { "type": "string" }
       },
       "required": ["id", "senderName", "text", "timestamp", "outletId"]
+    },
+    "CustomOutlet": {
+      "title": "CustomOutlet",
+      "description": "A dynamically added restaurant outlet.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "region": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["id", "name", "region", "createdAt"]
     }
   },
   "firestore": {
@@ -101,6 +114,10 @@
     "/chats/{messageId}": {
       "schema": "Message",
       "description": "Global chat messages across all outlets."
+    },
+    "/customOutlets/{outletId}": {
+      "schema": "CustomOutlet",
+      "description": "Custom outlets added by staff or managers."
     }
   }
 }

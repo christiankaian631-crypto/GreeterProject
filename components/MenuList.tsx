@@ -9,6 +9,7 @@ interface Props {
   outletName?: string;
   userRole?: string | null;
   onUpdateSettings?: (settings: AppSettings) => Promise<void> | void;
+  jakartaOutlets?: string[];
 }
 
 export const OUTLETS_JAKARTA = [
@@ -601,15 +602,16 @@ export const MENU_DATA_JAKARTA: MenuItem[] = [
 
 export const MENU_DATA = MENU_DATA_BANDUNG; // Default legacy reference
 
-const MenuList: React.FC<Props> = ({ isDarkMode, settings, outletName, userRole, onUpdateSettings }) => {
+const MenuList: React.FC<Props> = ({ isDarkMode, settings, outletName, userRole, onUpdateSettings, jakartaOutlets }) => {
   const [search, setSearch] = useState('');
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
   const [editedPrice, setEditedPrice] = useState<string>('');
+  const activeJakartaList = jakartaOutlets || OUTLETS_JAKARTA;
 
   const activeRegionMenu = useMemo(() => {
-    const isJakarta = outletName && OUTLETS_JAKARTA.includes(outletName);
+    const isJakarta = outletName && activeJakartaList.includes(outletName);
     return isJakarta ? MENU_DATA_JAKARTA : MENU_DATA_BANDUNG;
-  }, [outletName]);
+  }, [outletName, activeJakartaList]);
 
   const allMenu = useMemo(() => {
     const baseMenu = [...activeRegionMenu, ...(settings?.customMenu || [])];
@@ -683,7 +685,7 @@ const MenuList: React.FC<Props> = ({ isDarkMode, settings, outletName, userRole,
     return <Utensils size={14} className="text-orange-600" />;
   };
 
-  const currentRegionLabel = outletName && OUTLETS_JAKARTA.includes(outletName) ? "Jakarta Regional" : "Bandung Regional";
+  const currentRegionLabel = outletName && activeJakartaList.includes(outletName) ? "Jakarta Regional" : "Bandung Regional";
 
   return (
     <div className="space-y-6">
@@ -812,7 +814,7 @@ const MenuList: React.FC<Props> = ({ isDarkMode, settings, outletName, userRole,
                 <label className="text-xs text-gray-400 block mb-1">Harga Default ({currentRegionLabel})</label>
                 <div className="font-mono text-xs bg-black/30 px-3 py-2 rounded-lg text-gray-500 border border-gray-800">
                   {formatCurrency(
-                    ((outletName && OUTLETS_JAKARTA.includes(outletName) ? MENU_DATA_JAKARTA : MENU_DATA_BANDUNG).find(m => m.name === editingItem.name)?.price || editingItem.price)
+                    ((outletName && activeJakartaList.includes(outletName) ? MENU_DATA_JAKARTA : MENU_DATA_BANDUNG).find(m => m.name === editingItem.name)?.price || editingItem.price)
                   )}
                 </div>
               </div>

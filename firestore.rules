@@ -59,6 +59,16 @@ service cloud.firestore {
              data.outletId is string;
     }
 
+    function isValidCustomOutlet(data) {
+      return data.id is string &&
+             data.name is string &&
+             data.name.size() > 0 &&
+             data.name.size() <= 80 &&
+             !data.name.matches('.*[/].*') &&
+             (data.region == 'JAKARTA' || data.region == 'BANDUNG') &&
+             data.createdAt is number;
+    }
+
     // ===============================================================
     // Rules
     // ===============================================================
@@ -94,6 +104,12 @@ service cloud.firestore {
     match /chats/{messageId} {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() && isValidChatMessage(request.resource.data);
+    }
+
+    match /customOutlets/{outletId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated() && isValidCustomOutlet(request.resource.data);
+      allow delete: if isAdmin();
     }
   }
 }
