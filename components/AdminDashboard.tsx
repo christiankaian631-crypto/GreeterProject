@@ -39,10 +39,12 @@ import {
   UserPlus,
   User,
   Plus,
-  Store
+  Store,
+  Copy
 } from 'lucide-react';
 import { Reservation, ReservationStatus, Shift, WaitingListEntry, WaitingStatus, ALL_OUTLETS } from '../types';
 import { generateOperationalTodayPDF, generateOperationalTodayExcel, exportVisualToPDF, exportVisualToHTML, exportVisualToImage, exportToHTML } from '../services/pdfService';
+import { generateRangeWAReport, copyTextToClipboard } from '../services/waReportService';
 import { ExportActions } from './ExportActions';
 import EODReport from './EODReport';
 
@@ -217,6 +219,7 @@ const AdminDashboard: React.FC<Props> = ({ reservations, waitingList = [], curre
   const [addOutletError, setAddOutletError] = useState('');
   const [isSavingOutlet, setIsSavingOutlet] = useState(false);
   const [addOutletSuccess, setAddOutletSuccess] = useState('');
+  const [copiedWAReport, setCopiedWAReport] = useState(false);
   const effectiveOutlets = allOutlets && allOutlets.length > 0 ? allOutlets : ALL_OUTLETS;
   const today = new Date().toISOString().split('T')[0];
   const [startDate, setStartDate] = useState(today);
@@ -513,6 +516,13 @@ const AdminDashboard: React.FC<Props> = ({ reservations, waitingList = [], curre
     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`, '_blank');
   };
 
+  const handleCopyWAReport = async () => {
+    const text = generateRangeWAReport(reservations, { start: startDate, end: endDate }, currentOutlet);
+    await copyTextToClipboard(text);
+    setCopiedWAReport(true);
+    setTimeout(() => setCopiedWAReport(false), 2500);
+  };
+
   const activeTablesCount = useMemo(() => {
     const todayStr = new Date().toISOString().split('T')[0];
     return reservations.filter(r => 
@@ -557,6 +567,17 @@ const AdminDashboard: React.FC<Props> = ({ reservations, waitingList = [], curre
                 </button>
                 <button onClick={handleShareSummaryWhatsApp} className="flex items-center gap-3 bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-4 rounded-2xl text-[11px] font-black uppercase tracking-widest transition-all shadow-xl active:scale-95">
                     <Share2 size={18} /> WA Share
+                </button>
+                <button
+                    onClick={handleCopyWAReport}
+                    className={`flex items-center gap-3 px-6 py-4 rounded-2xl text-[11px] font-black uppercase tracking-widest transition-all shadow-xl active:scale-95 border ${
+                      copiedWAReport
+                        ? 'bg-emerald-400 text-black border-emerald-300'
+                        : 'bg-dark-800 hover:bg-emerald-600 text-emerald-400 hover:text-white border-emerald-500/30'
+                    }`}
+                >
+                    {copiedWAReport ? <Check size={18} /> : <Copy size={18} />}
+                    {copiedWAReport ? 'Disalin!' : 'WA Copy Report'}
                 </button>
             </div>
           )}

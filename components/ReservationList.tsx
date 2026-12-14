@@ -2,9 +2,10 @@
 // @ts-nocheck
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Reservation, ReservationStatus, Shift, LocationPreference } from '../types';
-import { Trash2, FileText, Share2, Loader2, ChevronDown, Utensils, Pencil, Copy, MapPin, Calendar, User, Users, Clock, Banknote, Filter, Check, ChevronRight, Star, Tag, LayoutGrid, ArrowRightLeft, CalendarRange, X, Ban, RotateCcw, XCircle, ClipboardList, Info } from 'lucide-react';
+import { Trash2, FileText, Share2, Loader2, ChevronDown, Utensils, Pencil, Copy, MapPin, Calendar, User, Users, Clock, Banknote, Filter, Check, ChevronRight, Star, Tag, LayoutGrid, ArrowRightLeft, CalendarRange, X, Ban, RotateCcw, XCircle, ClipboardList, Info, MessageSquare } from 'lucide-react';
 import { generateAndSharePDF, exportVisualToImage } from '../services/pdfService';
 import { exportToExcel, exportToHTML } from '../services/exportService';
+import { generateDailyWAReport, generateRangeWAReport, copyTextToClipboard } from '../services/waReportService';
 import { ExportActions } from './ExportActions';
 
 interface Props {
@@ -25,6 +26,7 @@ const ReservationList: React.FC<Props> = ({ reservations, dateRange, onDelete, o
   const [sharingId, setSharingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedSKId, setCopiedSKId] = useState<string | null>(null);
+  const [copiedWAReportKey, setCopiedWAReportKey] = useState<string | null>(null);
   
   const [editingTableId, setEditingTableId] = useState<string | null>(null);
   const [tempTableNum, setTempTableNum] = useState<string>('');
@@ -173,6 +175,16 @@ Justus Steakhouse The Barn`;
     navigator.clipboard.writeText(text);
     setCopiedSKId(res.id);
     setTimeout(() => setCopiedSKId(null), 2000);
+  };
+
+  const handleCopyWAReport = async (specificDate?: string) => {
+    const text = specificDate
+      ? generateDailyWAReport(reservations, specificDate, outletName)
+      : generateRangeWAReport(reservations, dateRange, outletName);
+    await copyTextToClipboard(text);
+    const key = specificDate || 'RANGE';
+    setCopiedWAReportKey(key);
+    setTimeout(() => setCopiedWAReportKey(prev => (prev === key ? null : prev)), 2500);
   };
 
   const handleRestore = (res: Reservation) => {
@@ -371,9 +383,23 @@ Justus Steakhouse The Barn`;
             onExportImage={() => exportVisualToImage('reservation-list-container', `Reservations_${dateRange.start}`)}
             onShareWA={() => generateAndSharePDF(filtered, dateRange, "RESERVATION LIST REPORT", false, 'ALL', 'ALL', undefined, outletName || "JUSTUS STEAKHOUSE")}
           />
-          <button onClick={() => exportToExcel(filtered, `Recap_${dateRange.start}`)} className="bg-emerald-600/10 hover:bg-emerald-600 text-emerald-500 hover:text-white px-6 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 transition-all active:scale-95 border border-emerald-600/20">
-             <FileText size={14} /> EXCEL
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => handleCopyWAReport()}
+              className={`px-6 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 transition-all active:scale-95 border shadow-lg ${
+                copiedWAReportKey === 'RANGE'
+                  ? 'bg-emerald-500 text-black border-emerald-400'
+                  : 'bg-emerald-600/15 hover:bg-emerald-600 text-emerald-400 hover:text-white border-emerald-500/30'
+              }`}
+              title="Salin format WA Report untuk tanggal terpilih"
+            >
+              {copiedWAReportKey === 'RANGE' ? <Check size={14} /> : <MessageSquare size={14} />}
+              {copiedWAReportKey === 'RANGE' ? 'WA Report Disalin!' : 'WA Copy Report'}
+            </button>
+            <button onClick={() => exportToExcel(filtered, `Recap_${dateRange.start}`)} className="bg-emerald-600/10 hover:bg-emerald-600 text-emerald-500 hover:text-white px-6 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 transition-all active:scale-95 border border-emerald-600/20">
+               <FileText size={14} /> EXCEL
+            </button>
+          </div>
         </div>
       </div>
 
@@ -410,6 +436,18 @@ Justus Steakhouse The Barn`;
                       {group.cancelCount > 0 && <span className="text-red-500 font-bold">({group.cancelCount} Batal)</span>}
                       <span className="w-1 h-1 rounded-full bg-gray-700"></span>
                       <span className="text-emerald-500">{group.totalPax} Pax</span>
+                      <button
+                        onClick={() => handleCopyWAReport(group.date)}
+                        className={`px-3.5 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-widest flex items-center gap-1.5 transition-all active:scale-95 border ${
+                          copiedWAReportKey === group.date
+                            ? 'bg-emerald-500 text-black border-emerald-400'
+                            : 'bg-emerald-600/15 hover:bg-emerald-600 text-emerald-400 hover:text-white border-emerald-500/30'
+                        }`}
+                        title="Salin WA Copy Report untuk tanggal ini"
+                      >
+                        {copiedWAReportKey === group.date ? <Check size={12} /> : <Copy size={12} />}
+                        {copiedWAReportKey === group.date ? 'Disalin!' : 'WA Copy Report'}
+                      </button>
                    </div>
                 </div>
                 <div className="space-y-6">

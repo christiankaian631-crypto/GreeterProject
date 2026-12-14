@@ -5,6 +5,7 @@ import { Reservation, ReservationStatus, AppSettings, Shift } from '../types';
 import { Calendar, Users, Wallet, Clock, LayoutGrid, FileSpreadsheet, MessageSquare, ClipboardCheck, Banknote, Loader2, Download, Share2, Pencil, ArrowRightLeft, ChevronDown, ChevronUp, Check, X, Square, CheckSquare, MapPin, Ban, CalendarRange, Copy, RotateCcw, XCircle, ClipboardList, Utensils, Flame, Info, Bell, Target, Hash, Sparkles } from 'lucide-react';
 import { generateAndSharePDF } from '../services/pdfService';
 import { exportToCSV } from '../services/exportService';
+import { generateDailyWAReport, generateRangeWAReport, copyTextToClipboard } from '../services/waReportService';
 
 interface Props {
   reservations: Reservation[];
@@ -44,6 +45,7 @@ const DateSummary: React.FC<Props> = ({
   
   const [editingDateId, setEditingDateId] = useState<string | null>(null);
   const [tempDate, setTempDate] = useState<string>('');
+  const [copiedWAReportKey, setCopiedWAReportKey] = useState<string | null>(null);
 
   const totalTables = settings?.totalTables || 40;
   
@@ -220,6 +222,16 @@ Justus SteakHouse The Barn`;
     alert(res.shift === Shift.IFTAR ? 'S&K Iftar disalin ke clipboard' : 'S&K Lunch/Dinner disalin ke clipboard');
   };
 
+  const handleCopyWAReport = async (specificDate?: string) => {
+    const text = specificDate
+      ? generateDailyWAReport(reservations, specificDate, outletName)
+      : generateRangeWAReport(reservations, dateRange, outletName);
+    await copyTextToClipboard(text);
+    const key = specificDate || 'RANGE';
+    setCopiedWAReportKey(key);
+    setTimeout(() => setCopiedWAReportKey(prev => (prev === key ? null : prev)), 2500);
+  };
+
   if (groupedData.length === 0) {
     return (
       <div className={`rounded-[2.5rem] border p-20 text-center animate-fade-in ${isDarkMode ? 'bg-dark-800 border-dark-700' : 'bg-white border-gray-200'}`}>
@@ -247,6 +259,18 @@ Justus SteakHouse The Barn`;
             <button onClick={() => handleAction(false)} disabled={isGenerating} className="flex items-center gap-2 bg-green-700 hover:bg-green-600 text-white px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all">
                 {isGenerating ? <Loader2 size={16} className="animate-spin" /> : <Share2 size={16} />} WA
             </button>
+            <button
+              onClick={() => handleCopyWAReport()}
+              className={`flex items-center gap-2 px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all border ${
+                copiedWAReportKey === 'RANGE'
+                  ? 'bg-emerald-500 text-black border-emerald-400'
+                  : 'bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white border-emerald-500/30'
+              }`}
+              title="Salin format WA Copy Report"
+            >
+              {copiedWAReportKey === 'RANGE' ? <Check size={16} /> : <Copy size={16} />}
+              {copiedWAReportKey === 'RANGE' ? 'Disalin!' : 'WA Copy Report'}
+            </button>
          </div>
       </div>
 
@@ -264,7 +288,7 @@ Justus SteakHouse The Barn`;
                    <p className="text-[10px] text-gold-600 font-sans font-black uppercase tracking-widest">{group.count} Terkonfirmasi</p>
                 </div>
               </div>
-              <div className={`flex gap-12 p-5 rounded-2xl border ${isDarkMode ? 'bg-black/40 border-white/5' : 'bg-white border-gray-200 shadow-sm'}`}>
+              <div className={`flex flex-wrap items-center gap-6 md:gap-10 p-5 rounded-2xl border ${isDarkMode ? 'bg-black/40 border-white/5' : 'bg-white border-gray-200 shadow-sm'}`}>
                  <div className="flex items-center gap-4">
                     <Users size={24} className="text-emerald-500" />
                     <div><span className="block text-[10px] text-gray-500 uppercase font-black">Daily Volume</span><span className={`block font-sans font-black text-xl ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>{group.totalPax} Pax</span></div>
@@ -273,6 +297,18 @@ Justus SteakHouse The Barn`;
                     <Wallet size={24} className="text-gold-500" />
                     <div><span className="block text-[10px] text-gray-500 uppercase font-black">Daily Deposits</span><span className={`block font-sans font-black text-xl truncate max-w-[150px] ${isDarkMode ? 'text-white' : 'text-gray-900'}`}>{formatCurrency(group.totalDP)}</span></div>
                  </div>
+                 <button
+                   onClick={() => handleCopyWAReport(group.date)}
+                   className={`px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2 transition-all active:scale-95 border ${
+                     copiedWAReportKey === group.date
+                       ? 'bg-emerald-500 text-black border-emerald-400'
+                       : 'bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white border-emerald-500/30'
+                   }`}
+                   title="Salin WA Copy Report untuk tanggal ini"
+                 >
+                   {copiedWAReportKey === group.date ? <Check size={14} /> : <Copy size={14} />}
+                   {copiedWAReportKey === group.date ? 'Disalin!' : 'WA Copy Report'}
+                 </button>
               </div>
             </div>
 
